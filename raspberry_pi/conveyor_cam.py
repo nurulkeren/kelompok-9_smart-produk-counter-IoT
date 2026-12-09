@@ -18,9 +18,7 @@ import paho.mqtt.client as mqtt
 # Batasi thread internal OpenCV agar tidak berebut CPU dengan Mosquitto & server stream
 cv2.setNumThreads(2)
 
-# =====================================================
 # KONFIGURASI MQTT, KAMERA & STREAM PREVIEW
-# =====================================================
 BROKER = "localhost"
 PORT = 1883
 STREAM_PORT = 5050
@@ -32,12 +30,12 @@ TOPIC_JUMLAH = "kel9_iot/conveyor/jumlah"
 TOPIC_DATA = "kel9_iot/conveyor/data"
 TOPIC_RESET = "kel9_iot/conveyor/reset"
 
-# --- Logika scan ---
+# Logika scan
 WAKTU_BERHENTI_SCAN = 5.0     # Berhenti maksimal 5 detik untuk scan, lalu otomatis lanjut
 KONTRAS_TRIGGER = 42.0        # Kontras rata-rata objek minimum agar boleh MENGHENTIKAN konveyor (tekstur sabuk lemah)
 GRACE_RESTART = 1.0           # Cooldown deteksi setelah motor start/lanjut (getaran awal)
 
-# --- Filter objek (koordinat frame penuh 640x480) ---
+# Filter objek (koordinat frame penuh 640x480) 
 AMBANG_AREA_MIN = 3000        # Luas minimum objek (px^2)
 MIN_SISI_OBJEK = 28           # Sisi terpendek bounding box minimum (px)
 MIN_FILL_RATIO = 0.25         # Luas kontur / luas bounding box minimum
@@ -46,7 +44,7 @@ MIN_DURASI_STABIL = 0.12      # Umur minimum objek (detik) sebelum boleh memicu 
 MIN_JARAK_GERAK = 12          # Objek harus bergeser minimal sekian px (bukan artefak statis)
 ARTEFAK_STATIS_DETIK = 6.0    # Objek NEW diam > ini saat motor jalan = artefak, diserap ke background
 
-# --- Pengurangan background ---
+# Pengurangan background
 SKALA = 0.5                   # Pemrosesan di 50% resolusi ROI (lebih cepat & lebih halus)
 BASE_THR = 28.0               # Ambang dasar selisih intensitas
 K_STD = 3.0                   # Pengali std per-piksel hasil kalibrasi
@@ -60,7 +58,7 @@ ALPHA_DIAM = 0.01             # Kecepatan adaptasi background saat sabuk diam
 RASIO_PERUBAHAN_GLOBAL = 0.55 # Rasio piksel berubah yang dianggap perubahan cahaya global
 FRAME_REBASELINE = 8          # Berapa frame berturut-turut sebelum re-baseline paksa
 
-# --- Pelacakan & exit-zone lock ---
+# Pelacakan & exit-zone lock 
 JARAK_MATCH_NEW = 135.0
 JARAK_MATCH_DONE = 100.0
 JARAK_ABAIKAN = 75            # Deteksi baru sedekat ini dari barang selesai/scanning diabaikan (fragmen)
@@ -75,11 +73,9 @@ PRIORITAS = {"SCANNING": 0, "DONE_OK": 1, "DONE_FAIL": 1, "NEW": 2}
 STATUS_SELESAI = ("DONE_OK", "DONE_FAIL")
 JUMLAH_MODE_DECODE = 5
 
-# =====================================================
 # STATE BERSAMA ANTAR THREAD
-# =====================================================
 shared = {"jumlah": 0}
-cmd_queue = queue.Queue()          # Perintah dari callback MQTT -> loop utama (thread-safe)
+cmd_queue = queue.Queue()     # Perintah dari callback MQTT -> loop utama (thread-safe)
 tracked_objects = {}
 
 # Memori UID yang sudah pernah di-scan VALID (anti-duplikat). Disimpan ke file agar tahan restart skrip,
@@ -156,10 +152,7 @@ def thread_encoder():
 
 threading.Thread(target=thread_encoder, daemon=True).start()
 
-
-# =====================================================
 # SERVER LIVE PREVIEW KAMERA (MJPEG STREAM KE DASHBOARD)
-# =====================================================
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -223,9 +216,7 @@ def jalankan_server_stream():
 
 threading.Thread(target=jalankan_server_stream, daemon=True).start()
 
-# =====================================================
 # KONEKSI MQTT (PAHO-MQTT V2)
-# =====================================================
 def on_connect(client, userdata, flags, reason_code, properties):
     gagal = reason_code.is_failure if hasattr(reason_code, "is_failure") else (reason_code != 0)
     if not gagal:
@@ -241,7 +232,6 @@ def on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
 
 
 def on_message(client, userdata, msg):
-    # Callback hanya menaruh perintah ke antrean; semua perubahan state dilakukan di loop utama
     pesan = msg.payload.decode("utf-8", errors="ignore").strip()
 
     if msg.topic == TOPIC_RESET:
@@ -267,9 +257,7 @@ client.reconnect_delay_set(min_delay=1, max_delay=10)
 client.connect_async(BROKER, PORT, 60)
 client.loop_start()
 
-# =====================================================
 # THREAD KAMERA (HANYA FRAME TERBARU -> TANPA LAG BUFFER)
-# =====================================================
 class KameraThread:
     """Membaca kamera terus-menerus di thread sendiri dan hanya menyimpan frame TERBARU."""
 
@@ -327,10 +315,7 @@ def setel_kamera_v4l2(dev_path):
         except Exception:
             pass
 
-
-# =====================================================
 # DETEKSI OTOMATIS USB WEBCAM
-# =====================================================
 cap = None
 frame_contoh = None
 dev_terpilih = None
@@ -370,16 +355,8 @@ cap.set(cv2.CAP_PROP_FPS, 30)
 print(f"[KAMERA] Format {FOURCC_PAKAI}, FPS dilaporkan driver: {cap.get(cv2.CAP_PROP_FPS):.0f}")
 cam = KameraThread(cap)
 
-# =====================================================
 # GEOMETRI ROI, ZONA TENGAH & SKALA PEMROSESAN
-# =====================================================
 h, w = frame_contoh.shape[:2]
-
-# ROI murni di atas sabuk hitam. Sisi kanan (x > 65%) adalah dinding/rel logam perak -> dikeluarkan.
-# Atur di sini (fraksi lebar/tinggi frame) ATAU lewat argumen tanpa edit kode:
-#   python3 conveyor_cam.py --grid                       (penggaris 0.1-0.9 di preview)
-#   python3 conveyor_cam.py --roi 0.16,0.64,0.04,0.96 --zona 0.17,0.63,0.10,0.90
-# Format: x1,x2,y1,y2. ROI = batas sabuk hitam (tanpa dinding/rel). Zona HARUS di dalam ROI.
 ROI_X1, ROI_X2, ROI_Y1, ROI_Y2 = 0.16, 0.64, 0.04, 0.96
 ZONA_X1, ZONA_X2, ZONA_Y1, ZONA_Y2 = 0.17, 0.63, 0.10, 0.90
 
@@ -413,7 +390,6 @@ if ARGS.roi:
 if ARGS.zona:
     ZONA_X1, ZONA_X2, ZONA_Y1, ZONA_Y2 = _baca_empat(ARGS.zona, (ZONA_X1, ZONA_X2, ZONA_Y1, ZONA_Y2))
 
-# Zona dipaksa berada di dalam ROI
 ZONA_X1, ZONA_X2 = max(ZONA_X1, ROI_X1), min(ZONA_X2, ROI_X2)
 ZONA_Y1, ZONA_Y2 = max(ZONA_Y1, ROI_Y1), min(ZONA_Y2, ROI_Y2)
 print(f"[GEOMETRI] ROI x={ROI_X1:.2f}-{ROI_X2:.2f} y={ROI_Y1:.2f}-{ROI_Y2:.2f} | "
@@ -423,7 +399,7 @@ y1, y2 = int(h * ROI_Y1), int(h * ROI_Y2)
 x1, x2 = int(w * ROI_X1), int(w * ROI_X2)
 roi_h, roi_w = y2 - y1, x2 - x1
 
-# Zona berhenti di tengah kamera (seluruhnya berada di dalam ROI)
+# Zona berhenti di tengah kamera 
 cx1, cy1 = int(w * ZONA_X1), int(h * ZONA_Y1)
 cx2, cy2 = int(w * ZONA_X2), int(h * ZONA_Y2)
 ZONA_BOX = (cx1, cy1, cx2 - cx1, cy2 - cy1)
@@ -481,10 +457,7 @@ def kalibrasi_sabuk(jumlah_frame=25):
     thr = np.clip(BASE_THR + K_STD * std, BASE_THR, THR_MAX).astype(np.float32)
     return bg, thr
 
-
-# =====================================================
 # DECODE QR / BARCODE MULTI-MODE
-# =====================================================
 def coba_decode(img_gray):
     try:
         hasil = decode(img_gray)
@@ -625,9 +598,7 @@ class DecodeWorker:
 decode_worker = DecodeWorker()
 
 
-# =====================================================
 # FUNGSI BANTU GEOMETRI & PELACAKAN
-# =====================================================
 def kotak_beririsan(a, b, pad=0):
     """Apakah kotak a beririsan dengan kotak b yang diperluas sebesar pad."""
     ax, ay, aw, ah = a
@@ -897,9 +868,7 @@ def mode_tes_decode():
         client.disconnect()
 
 
-# =====================================================
 # LOOP UTAMA DETEKSI & PELACAKAN MULTI-OBJEK
-# =====================================================
 def main():
     if ARGS.tes_decode:
         mode_tes_decode()
