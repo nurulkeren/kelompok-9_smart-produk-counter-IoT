@@ -39,7 +39,7 @@ class DashboardController extends Controller
 
         // Visualisasi grafik tetap memuat barang VALID dan tanpa barcode (FAILED)
         $chartRows = ScanLog::select(
-                DB::raw("DATE_FORMAT(waktu_scan, '%H:00') as jam"),
+                DB::raw("strftime('%H:00', waktu_scan) as jam"),
                 DB::raw("SUM(CASE WHEN status_scan = 'VALID' THEN 1 ELSE 0 END) as valid_count"),
                 DB::raw("SUM(CASE WHEN status_scan = 'FAILED' THEN 1 ELSE 0 END) as failed_count")
             )
@@ -78,8 +78,8 @@ class DashboardController extends Controller
                 'rpm'         => number_format($l->rpm_saat_scan, 1),
             ]);
 
-        $chartRows = ScanLog::select(
-                DB::raw("DATE_FORMAT(waktu_scan, '%H:00') as jam"),
+            $chartRows = ScanLog::select(
+                DB::raw("strftime('%H:00', waktu_scan) as jam"),
                 DB::raw("SUM(CASE WHEN status_scan = 'VALID' THEN 1 ELSE 0 END) as valid_count"),
                 DB::raw("SUM(CASE WHEN status_scan = 'FAILED' THEN 1 ELSE 0 END) as failed_count")
             )
