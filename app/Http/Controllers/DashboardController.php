@@ -34,20 +34,7 @@ class DashboardController extends Controller
         $akurasi = $totalSemua > 0 ? round(($totalValid / $totalSemua) * 100, 1) : 100;
         $lastUid = ScanLog::where('status_scan', 'VALID')->latest('waktu_scan')->value('uid_barcode') ?? '-';
 
-<<<<<<< HEAD
         $chartRows = $this->getDailyChartRows();
-=======
-        // Visualisasi grafik tetap memuat barang VALID dan tanpa barcode (FAILED)
-        $chartRows = ScanLog::select(
-                DB::raw("strftime('%H:00', waktu_scan) as jam"),
-                DB::raw("SUM(CASE WHEN status_scan = 'VALID' THEN 1 ELSE 0 END) as valid_count"),
-                DB::raw("SUM(CASE WHEN status_scan = 'FAILED' THEN 1 ELSE 0 END) as failed_count")
-            )
-            ->whereDate('waktu_scan', today())
-            ->groupBy('jam')
-            ->orderBy('jam')
-            ->get();
->>>>>>> 38e702cc79b3353ae31ff171336fd4548520b2b4
 
         $batches = Batch::latest()->get();
         $products = Product::with('batch')->latest()->get();
@@ -97,19 +84,7 @@ class DashboardController extends Controller
                 'rpm' => number_format($log->rpm_saat_scan, 1),
             ]);
 
-<<<<<<< HEAD
         $chartRows = $this->getDailyChartRows();
-=======
-            $chartRows = ScanLog::select(
-                DB::raw("strftime('%H:00', waktu_scan) as jam"),
-                DB::raw("SUM(CASE WHEN status_scan = 'VALID' THEN 1 ELSE 0 END) as valid_count"),
-                DB::raw("SUM(CASE WHEN status_scan = 'FAILED' THEN 1 ELSE 0 END) as failed_count")
-            )
-            ->whereDate('waktu_scan', today())
-            ->groupBy('jam')
-            ->orderBy('jam')
-            ->get();
->>>>>>> 38e702cc79b3353ae31ff171336fd4548520b2b4
 
         return response()->json([
             'totalValid' => $totalValid,
