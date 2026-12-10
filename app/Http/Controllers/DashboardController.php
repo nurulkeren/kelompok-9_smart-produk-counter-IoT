@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Batch;
+use App\Models\GeneratedQr;
 use App\Models\Product;
 use App\Models\ScanLog;
+use App\Services\UidGeneratorService;
+use App\Services\XlsxExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,11 +17,10 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, UidGeneratorService $uidService): View
     {
         $query = ScanLog::with(['batch', 'product'])
             ->where('status_scan', 'VALID')
@@ -36,8 +38,16 @@ class DashboardController extends Controller
 
         $chartRows = $this->getDailyChartRows();
 
-        $batches = Batch::latest()->get();
-        $products = Product::with('batch')->latest()->get();
+        $batches = Batch::with(['products' => fn ($q) => $q->orderBy('product_number')->orderBy('id')])
+            ->latest()
+            ->get();
+        $products = Product::with('batch')->orderBy('batch_id', 'desc')->orderBy('product_number')->get();
+
+        $currentBatchCode = UidGeneratorService::currentBatchCode();
+        $currentBatchExists = $batches->contains('batch_code', $currentBatchCode);
+        $nextProductCodes = $batches->mapWithKeys(fn (Batch $b): array => [
+            $b->id => $uidService->previewNextProductCode($b),
+        ]);
 
         return view('dashboard', compact(
             'logs',
@@ -47,21 +57,45 @@ class DashboardController extends Controller
             'lastUid',
             'chartRows',
             'batches',
-            'products'
+            'products',
+            'currentBatchCode',
+            'currentBatchExists',
+            'nextProductCodes'
         ));
     }
 
-    public function barcodeGenerator(): View
+    public function barcodeGenerator(Request $request): View
     {
-        $batches = Batch::withCount('products')->latest()->get();
-        $products = Product::with('batch')->latest()->get();
+        $batches = Batch::with(['products' => fn ($q) => $q->orderBy('product_number')->orderBy('id')])
+            ->withCount('products')
+            ->latest()
+            ->get();
+
+        $products = Product::with('batch')
+            ->orderBy('batch_id', 'desc')
+            ->orderBy('product_number')
+            ->orderBy('id')
+            ->get();
+
+        $qrQuery = GeneratedQr::query()->latest('id');
+        if ($request->filled('batch_id')) {
+            $qrQuery->where('batch_id', $request->batch_id);
+        }
+        if ($request->filled('product_code')) {
+            $qrQuery->where('product_code', $request->product_code);
+        }
+        if ($request->filled('search_uid')) {
+            $qrQuery->where('uid', 'like', '%' . trim((string) $request->search_uid) . '%');
+        }
+        $savedQrs = $qrQuery->paginate(12)->withQueryString();
+
         $recentValidLogs = ScanLog::with(['batch', 'product'])
             ->where('status_scan', 'VALID')
             ->latest('waktu_scan')
             ->limit(5)
             ->get();
 
-        return view('barcode.index', compact('batches', 'products', 'recentValidLogs'));
+        return view('barcode.index', compact('batches', 'products', 'savedQrs', 'recentValidLogs'));
     }
 
     public function liveData(): JsonResponse
@@ -79,7 +113,7 @@ class DashboardController extends Controller
                 'waktu' => $log->waktu_scan?->format('d M Y, H:i:s'),
                 'uid_barcode' => $log->uid_barcode,
                 'batch_code' => $log->batch->batch_code ?? '-',
-                'nama_produk' => $log->product->nama_produk ?? 'Umum / Non-Master',
+                'product_code' => $log->product->product_code ?? '-',
                 'tipe_kode' => $log->tipe_kode,
                 'rpm' => number_format($log->rpm_saat_scan, 1),
             ]);
@@ -104,34 +138,98 @@ class DashboardController extends Controller
         return response()->json(['status' => 'ok']);
     }
 
-    public function storeBatch(Request $request): RedirectResponse
+    public function storeBatch(Request $request, UidGeneratorService $uidService): RedirectResponse
     {
         $data = $request->validate([
-            'batch_code' => 'required|string|max:30|unique:batches,batch_code',
-            'nama_batch' => 'required|string|max:100',
-            'target_jumlah' => 'required|integer|min:1',
+            'target_jumlah' => 'nullable|integer|min:1',
         ]);
 
-        Batch::create($data + ['status' => 'AKTIF']);
+        $batch = $uidService->createCurrentMonthBatch((int) ($data['target_jumlah'] ?? 100));
 
-        return back()->with('success', 'Batch produksi baru berhasil ditambahkan.');
+        return back()->with('success', "Batch produksi {$batch->batch_code} berhasil dibuat secara otomatis.");
     }
 
-    public function storeProduct(Request $request): RedirectResponse
+    public function storeProduct(Request $request, UidGeneratorService $uidService): RedirectResponse
     {
         $data = $request->validate([
             'batch_id' => 'required|exists:batches,id',
-            'product_code' => 'required|string|max:30|unique:products,product_code',
-            'nama_produk' => 'required|string|max:100',
-            'berat_gram' => 'required|integer|min:0',
         ]);
 
-        Product::create($data);
+        $product = $uidService->createNextProductForBatch((int) $data['batch_id']);
+        $product->load('batch');
 
-        return back()->with('success', 'Master produk berhasil ditambahkan.');
+        return back()->with('success', "Kode produk {$product->product_code} berhasil dibuat untuk batch {$product->batch->batch_code}.");
     }
 
-    public function exportCsv(Request $request): StreamedResponse
+    public function destroyProduct(Product $product): RedirectResponse
+    {
+        $code = $product->product_code;
+        $product->delete();
+
+        return back()->with('success', "Produk {$code} dihapus. Kode tersebut tetap dikunci dan tidak akan digunakan kembali.");
+    }
+
+    public function generateQr(Request $request, UidGeneratorService $uidService): JsonResponse|RedirectResponse
+    {
+        $data = $request->validate([
+            'batch_id' => 'required|exists:batches,id',
+            'product_id' => 'nullable|exists:products,id',
+            'jumlah' => 'required|integer|min:1|max:200',
+        ]);
+
+        $created = $uidService->generateBatchQrs(
+            (int) $data['batch_id'],
+            isset($data['product_id']) ? (int) $data['product_id'] : null,
+            (int) $data['jumlah']
+        );
+
+        $batchProducts = Product::where('batch_id', (int) $data['batch_id'])
+            ->orderBy('product_number')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Product $p): array => [
+                'id' => $p->id,
+                'product_code' => $p->product_code,
+                'product_number' => (int) $p->product_number,
+                'last_serial_number' => (int) $p->last_serial_number,
+                'remaining' => $p->remainingQuota(),
+            ])
+            ->values();
+
+        $generatedItems = $created->map(fn (GeneratedQr $qr): array => [
+            'id' => $qr->id,
+            'uid' => $qr->uid,
+            'batch_id' => $qr->batch_id,
+            'product_id' => $qr->product_id,
+            'batch_code' => $qr->batch_code,
+            'product_code' => $qr->product_code,
+            'serial_number' => (int) $qr->serial_number,
+            'serial_code' => $qr->serial_code,
+            'created_at' => $qr->created_at?->format('d M Y, H:i:s'),
+        ])->values();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => "Berhasil membuat {$created->count()} UID QR & Barcode.",
+                'generated' => $generatedItems,
+                'batchProducts' => $batchProducts,
+            ], 201);
+        }
+
+        return back()
+            ->with('success', "Berhasil membuat {$created->count()} UID QR & Barcode.")
+            ->with('generated_uids', $generatedItems->all());
+    }
+
+    public function destroyQr(GeneratedQr $generatedQr): RedirectResponse
+    {
+        $uid = $generatedQr->uid;
+        $generatedQr->delete();
+
+        return back()->with('success', "Label {$uid} dihapus dari daftar cetak. Nomor seri tetap dikunci permanen.");
+    }
+
+    public function exportExcel(Request $request, XlsxExporter $exporter): Response
     {
         $query = ScanLog::with(['batch', 'product'])
             ->where('status_scan', 'VALID')
@@ -140,34 +238,37 @@ class DashboardController extends Controller
         $this->applyLogFilters($query, $request);
 
         $rows = $query->get();
-        $filename = 'laporan_traceability_conveyor_' . now()->format('Ymd_His') . '.csv';
+        $now = now();
+        $filename = 'laporan_traceability_conveyor_' . $now->format('Ymd_His') . '.xlsx';
 
-        $headers = [
-            'Content-Type' => 'text/csv',
+        $tableRows = $rows->values()->map(fn (ScanLog $row, int $index): array => [
+            $index + 1,
+            $row->waktu_scan?->format('Y-m-d H:i:s') ?? '-',
+            $row->uid_barcode,
+            $row->batch->batch_code ?? '-',
+            $row->product->product_code ?? '-',
+            $row->tipe_kode,
+            round((float) $row->rpm_saat_scan, 1),
+            $row->status_scan,
+        ])->all();
+
+        $binary = $exporter->build(
+            'LAPORAN AUDIT TRACEABILITY CONVEYOR',
+            [
+                ['label' => 'Tanggal Ekspor', 'value' => $now->format('d/m/Y H:i:s')],
+                ['label' => 'Filter', 'value' => $this->describeFilters($request, 'Seluruh Riwayat Valid')],
+                ['label' => 'Total Data Valid', 'value' => (string) count($tableRows)],
+            ],
+            ['No', 'Waktu Scan', 'UID Barcode', 'Kode Batch', 'Kode Produk', 'Tipe Kode', 'RPM Aktual', 'Status'],
+            $tableRows,
+            'Traceability'
+        );
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-        ];
-
-        $callback = function () use ($rows): void {
-            $file = fopen('php://output', 'w');
-            fputcsv($file, ['No', 'Waktu Scan', 'UID Barcode', 'Kode Batch', 'Nama Produk', 'Tipe Kode', 'RPM Aktual', 'Status']);
-
-            foreach ($rows as $index => $row) {
-                fputcsv($file, [
-                    $index + 1,
-                    $row->waktu_scan?->format('Y-m-d H:i:s'),
-                    $row->uid_barcode,
-                    $row->batch->batch_code ?? '-',
-                    $row->product->nama_produk ?? 'Umum / Non-Master',
-                    $row->tipe_kode,
-                    $row->rpm_saat_scan,
-                    $row->status_scan,
-                ]);
-            }
-
-            fclose($file);
-        };
-
-        return response()->stream($callback, 200, $headers);
+            'Cache-Control' => 'max-age=0',
+        ]);
     }
 
     public function exportPdf(Request $request): Response
@@ -175,21 +276,9 @@ class DashboardController extends Controller
         $query = ScanLog::with(['batch', 'product'])->latest('waktu_scan');
 
         $exportAll = $request->boolean('all');
-        $filterParts = [];
 
         if (!$exportAll) {
             $this->applyLogFilters($query, $request);
-
-            if ($request->filled('batch_id')) {
-                $batchCode = Batch::whereKey($request->batch_id)->value('batch_code');
-                if ($batchCode) {
-                    $filterParts[] = 'Batch: ' . $batchCode;
-                }
-            }
-
-            if ($request->filled('search')) {
-                $filterParts[] = 'Pencarian: "' . trim((string) $request->search) . '"';
-            }
         }
 
         $rows = $query->get();
@@ -202,9 +291,9 @@ class DashboardController extends Controller
             : '0%';
 
         $now = now();
-        $keteranganFilter = count($filterParts) > 0
-            ? implode(' | ', $filterParts)
-            : 'Seluruh Riwayat Pemindaian';
+        $keteranganFilter = $exportAll
+            ? 'Seluruh Riwayat Pemindaian'
+            : $this->describeFilters($request, 'Seluruh Riwayat Pemindaian');
 
         $pdf = Pdf::loadView('reports.barang-pdf', [
             'rows' => $rows,
@@ -252,7 +341,7 @@ class DashboardController extends Controller
             $search = $request->search;
             $query->where(function (Builder $subQuery) use ($search): void {
                 $subQuery->where('uid_barcode', 'like', "%{$search}%")
-                    ->orWhereHas('product', fn (Builder $productQuery): Builder => $productQuery->where('nama_produk', 'like', "%{$search}%"))
+                    ->orWhereHas('product', fn (Builder $productQuery): Builder => $productQuery->where('product_code', 'like', "%{$search}%"))
                     ->orWhereHas('batch', fn (Builder $batchQuery): Builder => $batchQuery->where('batch_code', 'like', "%{$search}%"));
             });
         }
@@ -260,6 +349,24 @@ class DashboardController extends Controller
         if ($request->filled('batch_id')) {
             $query->where('batch_id', $request->batch_id);
         }
+    }
+
+    private function describeFilters(Request $request, string $default): string
+    {
+        $filterParts = [];
+
+        if ($request->filled('batch_id')) {
+            $batchCode = Batch::whereKey($request->batch_id)->value('batch_code');
+            if ($batchCode) {
+                $filterParts[] = 'Batch: ' . $batchCode;
+            }
+        }
+
+        if ($request->filled('search')) {
+            $filterParts[] = 'Pencarian: "' . trim((string) $request->search) . '"';
+        }
+
+        return count($filterParts) > 0 ? implode(' | ', $filterParts) : $default;
     }
 
     private function getDailyChartRows(): Collection

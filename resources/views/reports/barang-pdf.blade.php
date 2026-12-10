@@ -223,7 +223,7 @@
         <th style="width: 14%;">Waktu Scan</th>
         <th style="width: 21%;">UID Barcode</th>
         <th style="width: 11%;">Kode Batch</th>
-        <th style="width: 22%;">Nama Produk</th>
+        <th style="width: 22%;">Kode Produk</th>
         <th style="width: 10%;" class="text-center">Tipe Kode</th>
         <th style="width: 10%;" class="text-right">RPM Aktual</th>
         <th style="width: 8%;" class="text-center">Status</th>
@@ -236,7 +236,7 @@
           <td>{{ $row->waktu_scan?->format('d/m/Y H:i:s') ?? '-' }}</td>
           <td>{{ $row->uid_barcode ?? '-' }}</td>
           <td>{{ $row->batch->batch_code ?? '-' }}</td>
-          <td>{{ $row->product->nama_produk ?? '-' }}</td>
+          <td>{{ $row->product->product_code ?? '-' }}</td>
           <td class="text-center">{{ $row->tipe_kode ?? '-' }}</td>
           <td class="text-right">{{ number_format((float) $row->rpm_saat_scan, 1) }}</td>
           <td class="text-center status-text">{{ $row->status_scan }}</td>

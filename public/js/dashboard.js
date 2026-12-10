@@ -34,16 +34,16 @@
     if (!badge || !dot || !text) return;
 
     if (!brokerConnected) {
-      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/30';
-      dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
+      badge.className = 'flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/30 w-full sm:w-auto justify-center sm:justify-start truncate';
+      dot.className = 'w-2 h-2 shrink-0 rounded-full bg-rose-500 animate-pulse';
       text.textContent = 'Broker Terputus';
     } else if (Date.now() - lastHardwarePing < 4000) {
-      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
-      dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+      badge.className = 'flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 w-full sm:w-auto justify-center sm:justify-start truncate';
+      dot.className = 'w-2 h-2 shrink-0 rounded-full bg-emerald-400';
       text.textContent = 'Sistem Online (ESP & Pi Aktif)';
     } else {
-      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30';
-      dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+      badge.className = 'flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 w-full sm:w-auto justify-center sm:justify-start truncate';
+      dot.className = 'w-2 h-2 shrink-0 rounded-full bg-amber-400';
       text.textContent = 'Broker Terhubung (Alat Standby)';
     }
   }
@@ -216,13 +216,51 @@
                 <td class="py-3.5 px-5 text-xs font-mono text-slate-400 whitespace-nowrap">${escapeHtml(l.waktu)}</td>
                 <td class="py-3.5 px-5 font-mono font-bold text-xs text-white whitespace-nowrap">${escapeHtml(l.uid_barcode)}</td>
                 <td class="py-3.5 px-5 text-xs font-mono text-slate-300">${escapeHtml(l.batch_code)}</td>
-                <td class="py-3.5 px-5 text-xs text-slate-200">${escapeHtml(l.nama_produk)}</td>
+                <td class="py-3.5 px-5 text-xs font-mono text-slate-200">${escapeHtml(l.product_code)}</td>
                 <td class="py-3.5 px-5 text-xs font-mono text-slate-400">${escapeHtml(l.tipe_kode)}</td>
                 <td class="py-3.5 px-5 text-xs font-mono text-sky-400 whitespace-nowrap">${escapeHtml(l.rpm)} RPM</td>
                 <td class="py-3.5 px-5 whitespace-nowrap">
                   <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">VALID</span>
                 </td>
               </tr>
+            `
+            )
+            .join('');
+        }
+      }
+
+      const mobileLogs = document.getElementById('mobile-logs-list');
+      if (mobileLogs) {
+        if (d.logs.length === 0) {
+          mobileLogs.innerHTML = '<div class="py-10 px-4 text-center text-slate-500 text-xs">Belum ada riwayat pemindaian valid yang tercatat.</div>';
+        } else {
+          mobileLogs.innerHTML = d.logs
+            .map(
+              (l) => `
+              <div class="p-3.5 space-y-2 hover:bg-slate-800/30 transition-colors">
+                <div class="flex items-start justify-between gap-2">
+                  <span class="font-mono font-bold text-xs text-white break-all">${escapeHtml(l.uid_barcode)}</span>
+                  <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">VALID</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-[11px] bg-slate-900/60 border border-slate-800/80 rounded-lg px-2.5 py-2">
+                  <div>
+                    <span class="text-slate-500 block text-[10px]">Batch</span>
+                    <span class="font-mono text-slate-200">${escapeHtml(l.batch_code)}</span>
+                  </div>
+                  <div>
+                    <span class="text-slate-500 block text-[10px]">Produk</span>
+                    <span class="font-mono text-sky-300">${escapeHtml(l.product_code)}</span>
+                  </div>
+                  <div>
+                    <span class="text-slate-500 block text-[10px]">RPM</span>
+                    <span class="font-mono text-sky-400">${escapeHtml(l.rpm)}</span>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                  <span>${escapeHtml(l.waktu)}</span>
+                  <span>${escapeHtml(l.tipe_kode)}</span>
+                </div>
+              </div>
             `
             )
             .join('');

@@ -2,9 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Batch;
-use App\Models\Product;
 use App\Models\ScanLog;
+use App\Services\UidGeneratorService;
 use Illuminate\Console\Command;
 use PhpMqtt\Client\ConnectionSettings;
 use PhpMqtt\Client\MqttClient;
@@ -39,17 +38,11 @@ class MqttConveyorWorker extends Command
             $productId = null;
 
             if ($statusScan === 'VALID') {
-                $parts = explode('-', $uid);
-                if (count($parts) >= 2) {
-                    $batch = Batch::where('batch_code', strtoupper(trim($parts[0])))->first();
-                    $product = Product::where('product_code', strtoupper(trim($parts[1])))->first();
-                    $batchId = $batch?->id;
-                    $productId = $product?->id;
-                }
-            }
-
-            if (!$batchId) {
-                $batchId = Batch::where('status', 'AKTIF')->latest()->value('id');
+                $resolved = UidGeneratorService::resolveScanBatchAndProduct($uid);
+                $batchId = $resolved['batch_id'];
+                $productId = $resolved['product_id'];
+            } else {
+                $batchId = \App\Models\Batch::where('status', 'AKTIF')->latest()->value('id');
             }
 
             ScanLog::create([
