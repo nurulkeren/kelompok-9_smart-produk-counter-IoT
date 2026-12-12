@@ -29,29 +29,33 @@ TOPIC_KODE = "kel9_iot/conveyor/kode"
 TOPIC_JUMLAH = "kel9_iot/conveyor/jumlah"
 TOPIC_DATA = "kel9_iot/conveyor/data"
 TOPIC_RESET = "kel9_iot/conveyor/reset"
+TOPIC_ALERT = "kel9_iot/conveyor/alert"
+
+# Alert barcode duplikat yang tampil di preview
+alert_duplikat = {"kode": "", "hingga": 0.0}
 
 # Logika scan
 WAKTU_BERHENTI_SCAN = 5.0     # Berhenti maksimal 5 detik untuk scan, lalu otomatis lanjut
-KONTRAS_TRIGGER = 42.0        # Kontras rata-rata objek minimum agar boleh MENGHENTIKAN konveyor (tekstur sabuk lemah)
-GRACE_RESTART = 1.0           # Cooldown deteksi setelah motor start/lanjut (getaran awal)
+KONTRAS_TRIGGER = 32.0        # Kontras rata-rata objek minimum agar boleh MENGHENTIKAN konveyor (tekstur sabuk lemah)
+GRACE_RESTART = 0.5           # Cooldown deteksi setelah motor start/lanjut (getaran awal)
 
 # Filter objek (koordinat frame penuh 640x480) 
 AMBANG_AREA_MIN = 3000        # Luas minimum objek (px^2)
 MIN_SISI_OBJEK = 28           # Sisi terpendek bounding box minimum (px)
 MIN_FILL_RATIO = 0.25         # Luas kontur / luas bounding box minimum
-MIN_FRAME_STABIL = 3          # Frame berturut-turut minimum sebelum objek dianggap nyata
-MIN_DURASI_STABIL = 0.12      # Umur minimum objek (detik) sebelum boleh memicu scan
-MIN_JARAK_GERAK = 12          # Objek harus bergeser minimal sekian px (bukan artefak statis)
+MIN_FRAME_STABIL = 2          # Frame berturut-turut minimum sebelum objek dianggap nyata
+MIN_DURASI_STABIL = 0.06      # Umur minimum objek (detik) sebelum boleh memicu scan
+MIN_JARAK_GERAK = 8           # Objek harus bergeser minimal sekian px (bukan artefak statis)
 ARTEFAK_STATIS_DETIK = 6.0    # Objek NEW diam > ini saat motor jalan = artefak, diserap ke background
 
 # Pengurangan background
 SKALA = 0.5                   # Pemrosesan di 50% resolusi ROI (lebih cepat & lebih halus)
-BASE_THR = 28.0               # Ambang dasar selisih intensitas
+BASE_THR = 22.0               # Ambang dasar selisih intensitas
 K_STD = 3.0                   # Pengali std per-piksel hasil kalibrasi
 THR_MAX = 70.0                # Batas atas ambang adaptif
-KONTRAS_MIN = 36.0            # Rata-rata selisih di dalam kontur minimum
+KONTRAS_MIN = 28.0            # Rata-rata selisih di dalam kontur minimum
 DELTA_LUM_MAX = 60.0          # Batas kompensasi auto-exposure
-TERANG_MIN = 70.0             # Piksel lebih terang dari level sabuk (persentil-25 frame ini) sebesar ini = barang
+TERANG_MIN = 55.0             # Piksel lebih terang dari level sabuk (persentil-25 frame ini) sebesar ini = barang
 PROSES_FPS_MAX = 15           # Batas kecepatan pemrosesan (memberi ruang CPU untuk MQTT & stream)
 ALPHA_JALAN = 0.04            # Kecepatan adaptasi background saat sabuk jalan
 ALPHA_DIAM = 0.01             # Kecepatan adaptasi background saat sabuk diam
@@ -61,14 +65,14 @@ FRAME_REBASELINE = 8          # Berapa frame berturut-turut sebelum re-baseline 
 # Pelacakan & exit-zone lock 
 JARAK_MATCH_NEW = 135.0
 JARAK_MATCH_DONE = 100.0
-JARAK_ABAIKAN = 75            # Deteksi baru sedekat ini dari barang selesai/scanning diabaikan (fragmen)
+JARAK_ABAIKAN = 30            # Deteksi baru sedekat ini dari barang selesai/scanning diabaikan (fragmen)
 NEW_HILANG_MAX = 0.5          # Objek NEW tak terlihat > ini dihapus
 DONE_KELUAR_TEPI = 0.7        # Barang selesai hilang di tepi ROI -> dianggap keluar setelah ini
-DONE_HILANG_TENGAH = 3.0      # Barang selesai hilang di tengah (flicker) -> ditahan selama ini
-LOCK_KOSONG_MIN = 0.8         # Zona harus bebas barang selesai selama ini agar lock lepas
+DONE_HILANG_TENGAH = 1.2      # Barang selesai hilang di tengah (flicker) -> ditahan selama ini
+LOCK_KOSONG_MIN = 0.3         # Zona harus bebas barang selesai selama ini agar lock lepas
 LOCK_MAKS = 60.0              # Pengaman: lock dilepas paksa setelah ini
 
-PAD_STATUS = {"NEW": 25, "SCANNING": 50, "DONE_OK": 55, "DONE_FAIL": 55}
+PAD_STATUS = {"NEW": 25, "SCANNING": 50, "DONE_OK": 30, "DONE_FAIL": 30}
 PRIORITAS = {"SCANNING": 0, "DONE_OK": 1, "DONE_FAIL": 1, "NEW": 2}
 STATUS_SELESAI = ("DONE_OK", "DONE_FAIL")
 JUMLAH_MODE_DECODE = 5
@@ -612,9 +616,9 @@ def titik_dalam_zona(pt, margin=0):
 
 
 def titik_dalam_zona_inti(pt):
-    """Inti zona = zona yang dikecilkan 30% di tiap sisi (untuk barang besar yang selalu menyentuh tepi ROI)."""
-    mx = int((cx2 - cx1) * 0.30)
-    my = int((cy2 - cy1) * 0.30)
+    """Inti zona = zona yang dikecilkan 20% di tiap sisi (untuk barang besar yang selalu menyentuh tepi ROI)."""
+    mx = int((cx2 - cx1) * 0.20)
+    my = int((cy2 - cy1) * 0.20)
     return (cx1 + mx) <= pt[0] <= (cx2 - mx) and (cy1 + my) <= pt[1] <= (cy2 - my)
 
 
@@ -667,12 +671,12 @@ def terapkan_deteksi(obj, daftar_box, sekarang):
     obj["jarak_maks"] = max(obj["jarak_maks"], math.hypot(c_baru[0] - sx, c_baru[1] - sy))
 
 
-def perbarui_tracking(deteksi, sekarang, next_id, kunci_zona):
+def perbarui_tracking(deteksi, sekarang, next_id):
     """
     Pass A : serap deteksi yang beririsan dengan kotak prediksi objek (fragmen -> objek yang sama).
     Pass B : objek yang belum dapat deteksi dicocokkan ke deteksi terdekat.
-    Pass C : sisa deteksi menjadi objek baru, kecuali berada dekat barang selesai/scanning
-             atau berada di zona saat exit-zone lock aktif (itu fragmen, bukan barang baru).
+    Pass C : sisa deteksi menjadi objek baru, kecuali sangat dekat barang selesai/scanning (fragmen).
+             Exit-zone lock hanya menahan pemicu scan, barang berikutnya tetap dilacak.
     """
     terpakai = set()
     cocok = {}
@@ -724,8 +728,6 @@ def perbarui_tracking(deteksi, sekarang, next_id, kunci_zona):
                     break
         if fragmen:
             continue
-        if kunci_zona and titik_dalam_zona(det["center"], margin=30):
-            continue
 
         tracked_objects[next_id] = {
             "box": det["box"],
@@ -776,11 +778,17 @@ def publish_valid(kode, tipe, jumlah, rpm):
 
 
 def publish_duplikat(kode):
-    """UID sudah pernah di-scan: konveyor lanjut, TIDAK dihitung dan TIDAK dikirim ke dashboard/database."""
+    """UID sudah pernah di-scan: kirim alert, konveyor lanjut, TIDAK dihitung dan TIDAK masuk database."""
     waktu_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     client.publish(TOPIC_KONTROL, "SCAN_OK", qos=1)
     client.publish(TOPIC_KONTROL, "ON", qos=1)
-    print(f"[{waktu_str}] DUPLIKAT: {kode} sudah pernah di-scan -> tidak dihitung & tidak dikirim ke dashboard. Konveyor lanjut.")
+    alert_duplikat.update(kode=kode, hingga=time.time() + 4.0)
+    client.publish(TOPIC_ALERT, json.dumps({
+        "uid_barcode": kode,
+        "pesan": "Barcode sudah terdaftar",
+        "waktu_scan": waktu_str
+    }), qos=1)
+    print(f"[{waktu_str}] DUPLIKAT: {kode} sudah terdaftar -> tidak dihitung. Konveyor lanjut.")
 
 
 def publish_gagal(jumlah, rpm):
@@ -980,6 +988,7 @@ def main():
                 tracked_objects.clear()
                 uid_terscan.clear()
                 simpan_uid_terscan()
+                alert_duplikat["hingga"] = 0.0
                 next_obj_id = 1
                 sedang_scanning = False
                 scanning_obj_id = None
@@ -1072,7 +1081,7 @@ def main():
                 })
 
             # ---------- Pelacakan ----------
-            next_obj_id = perbarui_tracking(deteksi_saat_ini, sekarang, next_obj_id, menunggu_keluar_zona)
+            next_obj_id = perbarui_tracking(deteksi_saat_ini, sekarang, next_obj_id)
 
             # ---------- Log pelacakan (untuk diagnosa) ----------
             for oid, obj in tracked_objects.items():
@@ -1342,6 +1351,14 @@ def main():
                     warna_status = (203, 213, 225)
 
             cv2.putText(preview, teks_status, (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.62, warna_status, 2)
+
+            if time.time() < alert_duplikat["hingga"]:
+                cv2.rectangle(preview, (0, 50), (w, 120), (0, 0, 255), -1)
+                cv2.putText(preview, "BARCODE SUDAH TERDAFTAR", (15, 80),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+                cv2.putText(preview, alert_duplikat["kode"][:45], (15, 108),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+
             cv2.putText(preview, f"TOTAL: {shared['jumlah']}   RPM: {ambil_rpm(data_pid):.0f}   FPS: {fps:.0f}",
                         (15, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 

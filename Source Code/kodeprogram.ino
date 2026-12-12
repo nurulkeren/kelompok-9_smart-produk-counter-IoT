@@ -6,7 +6,7 @@
 // ================= KONFIGURASI WIFI & MQTT =================
 const char* WIFI_SSID   = "naye";
 const char* WIFI_PASS   = "tolonglahya";
-const char* MQTT_SERVER = "192.168.137.230";
+const char* MQTT_SERVER = "192.168.137.212";
 const int   MQTT_PORT   = 1883;
 
 const char* TOPIC_KONTROL = "kel9_iot/conveyor/kontrol";

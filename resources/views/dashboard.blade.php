@@ -90,7 +90,7 @@
 
         <div class="relative w-full h-48 sm:h-64 bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
           <img id="live-cam-img"
-               src="http://{{ env('MQTT_HOST', '192.168.137.230') }}:5050/stream"
+               src="http://{{ env('MQTT_HOST', '192.168.137.212') }}:5050/stream"
                alt="Live Camera Conveyor"
                onerror="this.classList.add('hidden'); document.getElementById('cam-offline').classList.remove('hidden');"
                class="w-full h-full object-contain">
@@ -415,8 +415,8 @@
 @push('scripts')
   <script>
     window.CONVEYOR_DASHBOARD_CONFIG = {
-      streamBase: @json('http://' . env('MQTT_HOST', '192.168.137.230') . ':5050/stream'),
-      wsUrl: @json(env('MQTT_WS_URL', 'ws://192.168.137.230:9001')),
+      streamBase: @json('http://' . env('MQTT_HOST', '192.168.137.212') . ':5050/stream'),
+      wsUrl: @json(env('MQTT_WS_URL', 'ws://192.168.137.212:9001')),
       liveDataUrl: @json(route('live.data')),
       resetLogsUrl: @json(route('logs.reset')),
       csrfToken: @json(csrf_token()),

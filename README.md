@@ -303,7 +303,7 @@ Komunikasi antarperangkat menggunakan protokol MQTT dengan broker Eclipse Mosqui
 | Parameter | Configuration |
 |---|---|
 | Broker | Eclipse Mosquitto |
-| Host | `192.168.137.230` |
+| Host | `192.168.137.212` |
 | Port | `1883` |
 | Protocol | MQTT |
 | Payload Format | JSON / String / Integer |
