@@ -15,7 +15,7 @@ class MqttConveyorWorker extends Command
 
     public function handle()
     {
-        $host = env('MQTT_HOST', '192.168.137.212');
+        $host = env('MQTT_HOST', 'kel9-iot.local');
         $port = (int) env('MQTT_PORT', 1883);
         $clientId = 'Laravel-Worker-' . uniqid();
 
