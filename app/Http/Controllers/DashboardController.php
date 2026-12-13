@@ -133,7 +133,7 @@ class DashboardController extends Controller
 
     public function resetLogs(): JsonResponse
     {
-        ScanLog::truncate();
+        ScanLog::query()->delete();
 
         return response()->json(['status' => 'ok']);
     }
@@ -383,6 +383,11 @@ class DashboardController extends Controller
             ->whereDate('waktu_scan', today())
             ->groupBy('jam')
             ->orderBy('jam')
-            ->get();
+            ->get()
+            ->map(fn (ScanLog $row): array => [
+                'jam' => (string) $row->jam,
+                'valid_count' => (int) $row->valid_count,
+                'failed_count' => (int) $row->failed_count,
+            ]);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\MqttConveyorWorker;
 use App\Models\Batch;
 use App\Models\GeneratedQr;
 use App\Models\IssuedUid;
@@ -434,5 +435,68 @@ class ConveyorPagesTest extends TestCase
         $fullPdfResponse = $this->get('/export-pdf');
         $fullPdfResponse->assertStatus(200);
         $this->assertStringStartsWith('%PDF-', $fullPdfResponse->getContent());
+    }
+
+    public function test_mqtt_worker_payload_and_hourly_chart_work_end_to_end(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 13, 14, 25, 0));
+
+        $batch = Batch::create([
+            'batch_code' => 'BCH2612',
+            'last_product_number' => 1,
+            'target_jumlah' => 100,
+            'status' => 'AKTIF',
+        ]);
+
+        $product = Product::create([
+            'batch_id' => $batch->id,
+            'product_code' => 'PRD01',
+            'product_number' => 1,
+            'last_serial_number' => 1,
+        ]);
+
+        $worker = app(MqttConveyorWorker::class);
+
+        $validLog = $worker->processPayload(json_encode([
+            'uid_barcode' => 'BCH2612-PRD01-0001',
+            'tipe_kode' => 'QRCODE',
+            'status_scan' => 'VALID',
+            'rpm_aktual' => 101.4,
+            'waktu_scan' => '2026-12-13 14:25:00',
+        ]));
+
+        $this->assertNotNull($validLog);
+        $this->assertSame($batch->id, $validLog->batch_id);
+        $this->assertSame($product->id, $validLog->product_id);
+        $this->assertSame('VALID', $validLog->status_scan);
+
+        $failedLog = $worker->processPayload(json_encode([
+            'uid_barcode' => 'NO_BARCODE',
+            'tipe_kode' => 'NONE',
+            'status_scan' => 'FAILED',
+            'rpm_aktual' => 0,
+            'waktu_scan' => '2026-12-13 14:26:00',
+        ]));
+
+        $this->assertNotNull($failedLog);
+        $this->assertSame($batch->id, $failedLog->batch_id);
+        $this->assertNull($failedLog->product_id);
+        $this->assertSame('FAILED', $failedLog->status_scan);
+
+        $this->assertNull($worker->processPayload('invalid-json'));
+
+        $live = $this->getJson('/live-data');
+        $live->assertStatus(200)
+            ->assertJsonPath('totalValid', 1)
+            ->assertJsonPath('totalFailed', 1)
+            ->assertJsonPath('chartLabels.0', '14:00')
+            ->assertJsonPath('chartValid.0', 1)
+            ->assertJsonPath('chartFailed.0', 1);
+
+        $dash = $this->get('/dashboard?batch_id=' . $batch->id . '&search=PRD01');
+        $dash->assertStatus(200)
+            ->assertSee('BCH2612-PRD01-0001');
+
+        Carbon::setTestNow();
     }
 }
