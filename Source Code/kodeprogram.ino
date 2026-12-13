@@ -3,7 +3,7 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 
-// ================= KONFIGURASI WIFI & MQTT =================
+//KONFIGURASI WIFI & MQTT 
 const char* WIFI_SSID   = "naye";
 const char* WIFI_PASS   = "tolonglahya";
 const char* MQTT_SERVER = "kel9-iot.local";
@@ -15,7 +15,7 @@ const char* TOPIC_KODE    = "kel9_iot/conveyor/kode";
 const char* TOPIC_JUMLAH  = "kel9_iot/conveyor/jumlah";
 const char* TOPIC_RESET   = "kel9_iot/conveyor/reset";
 
-// ================= PIN ESP8266 =================
+//PIN ESP8266
 #define PIN_RELAY       D0
 #define PIN_LCD_SDA     D2
 #define PIN_LCD_SCL     D1
@@ -32,7 +32,7 @@ const char* TOPIC_RESET   = "kel9_iot/conveyor/reset";
 #define LED_KUNING_ON   HIGH
 #define LED_KUNING_OFF  LOW
 
-// ================= KONFIGURASI KONVEYOR & PID =================
+//  KONFIGURASI KONVEYOR & PID 
 const int JUMLAH_CELAH = 20;
 
 float setpointRPM = 100.0;
@@ -43,7 +43,7 @@ float Kd = 0.05;
 const int PWM_MIN = 85;
 const int PWM_MAX = 255;
 
-// ================= STATUS OPERASI & DATA LCD =================
+//STATUS OPERASI & DATA LCD
 enum ModeKonveyor {
   MODE_RUNNING,
   MODE_SCANNING
@@ -59,7 +59,7 @@ String kodeTerakhirLCD = "-";
 unsigned long waktuNotifStatus = 0;
 String teksNotifStatus = "";
 
-// ================= OBJEK & VARIABEL =================
+// OBJEK & VARIABEL 
 WiFiClient espClient;
 PubSubClient mqtt(espClient);
 LiquidCrystal_I2C lcd(0x27, 16, 2);
@@ -79,7 +79,7 @@ float errorSebelumnya = 0.0;
 int   pwmOutput = 0;
 bool  motorSedangJalan = false;
 
-// ================= HELPER LCD & KEDIP ALERT =================
+//HELPER LCD & KEDIP ALERT
 void cetakBarisLCD(int baris, String teks) {
   while (teks.length() < 16) teks += " ";
   if (teks.length() > 16) teks = teks.substring(0, 16);
@@ -110,7 +110,7 @@ void jalankanAlertGagalScan() {
   modeSekarang = MODE_RUNNING;
 }
 
-// ================= INTERRUPT SENSOR FC-03 =================
+// INTERRUPT SENSOR FC-03 
 void IRAM_ATTR hitungPulsa() {
   unsigned long sekarang = micros();
   if (sekarang - waktuPulsaTerakhir > 1000) {
@@ -119,7 +119,7 @@ void IRAM_ATTR hitungPulsa() {
   }
 }
 
-// ================= KONTROL INDIKATOR 3 LED =================
+// KONTROL INDIKATOR 3 LED 
 void updateIndikatorLED() {
   if (!konveyorAktif) {
     setSemuaLED(true, false, false);
@@ -132,7 +132,7 @@ void updateIndikatorLED() {
   }
 }
 
-// ================= PROSES PERINTAH MQTT & SERIAL =================
+// PROSES PERINTAH MQTT & SERIAL 
 void prosesPerintah(String pesan) {
   pesan.trim();
   String cmd = pesan;
@@ -195,7 +195,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   }
 }
 
-// ================= KONTROL MOTOR & RELAY =================
+// KONTROL MOTOR & RELAY 
 void mulaiMotor() {
   if (!motorSedangJalan) {
     pinMode(PIN_RELAY, OUTPUT);
@@ -226,7 +226,7 @@ void hentikanMotor() {
   }
 }
 
-// ================= KONEKSI WIFI & MQTT =================
+//KONEKSI WIFI & MQTT
 void setupWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -255,7 +255,6 @@ void cekKoneksiMQTT() {
   }
 }
 
-// ================= SETUP =================
 void setup() {
   Serial.begin(115200);
   delay(200);
@@ -296,7 +295,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(PIN_SENSOR), hitungPulsa, FALLING);
 }
 
-// ================= LOOP =================
+// LOOP
 void loop() {
   cekKoneksiMQTT();
 
@@ -337,20 +336,20 @@ void loop() {
 
   // 3. Perhitungan Sensor FC-03 & PID setiap 250 ms
   unsigned long sekarang = millis();
-  if (sekarang - waktuPIDSebelumnya >= 250) {
-    float dt = (sekarang - waktuPIDSebelumnya) / 1000.0;
-    waktuPIDSebelumnya = sekarang;
+  if (sekarang - waktuPIDSebelumnya >= 250) { 
+    float dt = (sekarang - waktuPIDSebelumnya) / 1000.0; 
+    waktuPIDSebelumnya = sekarang; 
 
-    noInterrupts();
-    unsigned long pulsa = jumlahPulsa;
-    jumlahPulsa = 0;
-    interrupts();
+    noInterrupts(); 
+    unsigned long pulsa = jumlahPulsa; 
+    jumlahPulsa = 0; 
+    interrupts(); 
 
-    if (motorSedangJalan) {
+    if (motorSedangJalan) { 
       rpmAktual = ((float)pulsa / JUMLAH_CELAH) * (60.0 / dt);
       rpmFiltered = (0.6 * rpmAktual) + (0.4 * rpmFiltered);
 
-      float error = setpointRPM - rpmFiltered;
+      float error = setpointRPM - rpmFiltered; //Hitung selisih kecepatan (Error).
       integralPID += error * dt;
       integralPID = constrain(integralPID, -150.0, 150.0);
       float derivative = (error - errorSebelumnya) / dt;
@@ -394,7 +393,7 @@ void loop() {
     }
 
     String barisInfo = "BRG:" + String(jumlahBarangLCD) + " RPM:" + String((int)rpmFiltered);
-    cetakBarisLCD(1, barisInfo);
+    cetakBarisLCD(3, barisInfo);
 
     char jsonPayload[160];
     snprintf(jsonPayload, sizeof(jsonPayload),
